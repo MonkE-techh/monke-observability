@@ -138,3 +138,26 @@
 - **User decision:** replace the email in tests only; keep `HANDOFF.md`, logs and author as they are.
 - **Changes:** test sample address → `person@example.com` (hash vector `542d240129883c01`) in `python/tests/test_core.py`, `web/src/index.test.ts`, `admin/backend/tests/test_auth.py`, `admin/backend/tests/test_settings.py`; folded into the unpushed first commit (`git commit --amend --no-edit`, approved: commit had never been pushed).
 - **Checks:** python 51 passed; web 11 passed; admin backend 89 passed.
+
+## [2026-12-03 16:55 IST] Task: roll out monitoring to the live Render apps (Creator Curation, Keyword Radar, Engagement Bot Checker)
+
+- **User request:** monitoring for the live Render deployments: creatorCurration_monkE, the Render project link (= Engagement Bot Checker, resolved with `render services`), Keyword Radar, Engagement Bot Checker. So three apps, one shared PostHog project tagged by `app_name`.
+- **User decision:** "i told na" when asked four set-up questions → no more questions; do the local, reversible work in branches, and ask once, at the end, before anything is pushed, released or deployed.
+- **Starting state:** `main` at 06f476b, clean. App work in git worktrees on `feature/observability` (Creator Curation from d349760, Keyword Radar from 8bbfb8c, Engagement Bot Checker from a5d73bb = each `origin/main`); the user's own checkouts untouched.
+- **Investigation:** Render request logs for event volume (Creator Curation ~840 requests/day incl. 12 s polls, Keyword Radar ~270/day, Engagement Bot Checker ~326/week) → no sampling; exclude only health checks and pure polls.
+- **Changes here:**
+  - `web/src/index.ts` — `loadAnalytics(() => import("posthog-js"), config)`: posthog-js in its own chunk, never downloaded without a token, `identify`/`reset` queued in order until it loads, a failed download only warns. Replays now mask every input and all text by default (`session_recording.maskAllInputs`, `maskTextSelector: "*"`, `mask_all_text`); apps may override through `options`.
+  - `python/src/monke_observability/fastapi.py` — `TRACING_HEADERS` adds `X-POSTHOG-WINDOW-ID` (ERR-13).
+  - Tests: `web/src/index.test.ts` (+6: masking default/override, 4 `loadAnalytics`), `python/tests/test_fastapi.py` (the browser's real preflight replaces the old two-header constant check).
+  - `README.md` — three tracing headers and why, lazy-loading example, replay masking defaults. `apps.yaml` — live Render service names and measured daily requests (statuses unchanged until the apps are deployed).
+- **Checks run:**
+  - `uv run python -m pytest` (python/) — 51 passed; new preflight test failed before the fix (reproduced ERR-13), passes after. `ruff check` + `ruff format --check` — PASS.
+  - `npx vitest run` (web/) — 17 passed; `npm run build` — PASS.
+  - Admin backend `pytest` — 89 passed; `load_registry` reads the edited `apps.yaml` (4 apps).
+  - Browser (agent-browser, headless Edge, isolated profile, PostHog ingestion blocked so nothing was sent), each app against a throwaway local backend:
+    - Creator Curation: posthog-js chunk loaded; first run showed every 12 s poll's preflight answered 400 (ERR-13); after the fix all API calls 200 and carry the distinct/session/window headers.
+    - Keyword Radar (dashboard → API cross-origin): preflight allows all three headers; API calls 200; distinct id `keyword-radar:<hash>` (dev user, hashed).
+    - Engagement Bot Checker: site only (its API needs Postgres; no Docker here). posthog-js loaded; same-origin `/api` fetches carry the three headers. In production the site reaches the API by a same-origin rewrite, so no preflight there.
+- **Errors:** ERR-13 (fixed). Chrome DevTools tool unavailable (Chrome not installed; Edge used instead).
+- **Remaining risks / unverified:** event arrival in PostHog (bot filter, ERR-12); the first API call after a page load goes out before posthog-js arrives, so it has no session link; release v0.1.0 not built or published yet, so apps still point at local path/`file:` sources.
+- **Outcome:** PARTIAL — local work done and verified; release, pushes, Render variables and deploys wait for the user's approval.

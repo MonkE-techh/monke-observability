@@ -28,7 +28,9 @@ from typing import Any
 from monke_observability import core
 from monke_observability.context import CallContext, route_template, use_context
 
-TRACING_HEADERS = ("X-POSTHOG-DISTINCT-ID", "X-POSTHOG-SESSION-ID")
+# Every header posthog-js `tracing_headers` adds (window id too, though only the first two are read).
+# CORS must allow all of them, or the browser's preflight fails and the app's own API call with it.
+TRACING_HEADERS = ("X-POSTHOG-DISTINCT-ID", "X-POSTHOG-SESSION-ID", "X-POSTHOG-WINDOW-ID")
 DEFAULT_EXCLUDED_ROUTES = frozenset({"/health", "/healthz", "/api/health", "/api/healthz", "/"})
 SKIPPED_METHODS = frozenset({"OPTIONS", "HEAD"})
 

@@ -15,20 +15,21 @@
 apps:
   - name: engagement-bot-checker
     repo: MonkE-techh/engagementAuthCalc
-    render_services: []          # TODO: fill from `render services` (web, api, worker)
+    # live names (the repo's render.yaml uses engagement-bot-checker-*)
+    render_services: [Engagement Bot Checker-web, Engagement Bot Checker-api, Engagement Bot Checker-worker]
     backend: python-fastapi
     uses_llm: true               # Groq, called from the arq worker
     sample_rate: 1.0
-    expected_daily_requests: null
+    expected_daily_requests: 50  # ~326 API requests a week (Render request logs, 2026-12)
     status: pilot
 
   - name: keyword-radar
     repo: MonkE-techh/KeywordRadar
-    render_services: []          # TODO: radar-web, radar-dashboard, 5 cron jobs
+    render_services: [radar-dashboard, radar-web, radar-trending-now, radar-youtube-daily, radar-digest-daily, radar-weekly, radar-digest-weekly]
     backend: python-fastapi
     uses_llm: true               # Groq / OpenRouter, called from the agent (cron)
     sample_rate: 1.0
-    expected_daily_requests: null
+    expected_daily_requests: 270 # Render request logs, 2026-12
     status: planned
 
   - name: creator-curation
@@ -37,7 +38,7 @@ apps:
     backend: python-fastapi
     uses_llm: false
     sample_rate: 1.0             # job-history polling route must be excluded, not sampled
-    expected_daily_requests: null
+    expected_daily_requests: 840 # Render request logs, 2026-12, before excluding polls
     status: planned
 
   - name: campaign-dashboard

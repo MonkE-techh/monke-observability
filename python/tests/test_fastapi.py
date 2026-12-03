@@ -174,8 +174,33 @@ def test_each_request_is_also_logged_with_structured_attributes(obs, fake, caplo
     assert record.app_name == "radar"
 
 
-def test_tracing_headers_constant_lists_both_posthog_headers():
-    assert set(TRACING_HEADERS) == {"X-POSTHOG-DISTINCT-ID", "X-POSTHOG-SESSION-ID"}
+# The preflight a browser sends once posthog-js (1.457) tracing_headers is active, as seen in Edge on
+# 2026-12-03. Missing one of these headers in CORS fails the preflight, and with it the app's API call.
+POSTHOG_JS_PREFLIGHT_HEADERS = "content-type,x-posthog-distinct-id,x-posthog-session-id,x-posthog-window-id"
+
+
+def test_cors_with_tracing_headers_accepts_the_preflight_posthog_js_sends():
+    from fastapi.middleware.cors import CORSMiddleware
+
+    app = FastAPI()
+
+    @app.get("/api/items")
+    async def items():
+        return []
+
+    app.add_middleware(
+        CORSMiddleware, allow_origins=["https://app.example.com"], allow_headers=["Content-Type", *TRACING_HEADERS]
+    )
+    preflight = TestClient(app).options(
+        "/api/items",
+        headers={
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": POSTHOG_JS_PREFLIGHT_HEADERS,
+        },
+    )
+
+    assert preflight.status_code == 200
 
 
 def test_route_template_keeps_the_include_router_prefix(obs, fake):

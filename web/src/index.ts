@@ -1,10 +1,10 @@
 /**
  * Browser analytics setup shared by Monk-E apps.
  *
- *   import posthog from "posthog-js";
- *   import { initAnalytics } from "@monke/observability-web";
+ *   import { loadAnalytics } from "@monke/observability-web";
  *
- *   export const analytics = initAnalytics(posthog, {
+ *   // posthog-js (~140 kB gzipped) loads in its own chunk; use initAnalytics(posthog, ...) to bundle it instead.
+ *   export const analytics = loadAnalytics(() => import("posthog-js"), {
  *     appName: "creator-curation",
  *     token: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN,   // public phc_ key
  *     environment: import.meta.env.MODE,
@@ -13,7 +13,8 @@
  *   // after sign-in:  analytics.identify(user.id)
  *   // on sign-out:    analytics.reset()
  *
- * The app's API must allow the X-POSTHOG-DISTINCT-ID and X-POSTHOG-SESSION-ID request headers in CORS.
+ * A cross-origin API must allow X-POSTHOG-DISTINCT-ID, X-POSTHOG-SESSION-ID and X-POSTHOG-WINDOW-ID in CORS
+ * (TRACING_HEADERS in the Python package); a missing one fails the preflight and the app's own request.
  */
 
 export const DEFAULT_API_HOST = "https://eu.i.posthog.com";
@@ -83,11 +84,59 @@ export function toHostname(value: string): string {
 
 const disabled: Analytics = { enabled: false, identify() {}, reset() {} };
 
-export function initAnalytics(posthog: PostHogLike, config: AnalyticsConfig): Analytics {
-  const { appName } = config;
+function checkAppName(appName: string): void {
   if (!APP_NAME.test(appName)) {
     throw new Error(`app name "${appName}" must be kebab-case, e.g. "creator-curation"`);
   }
+}
+
+export interface LazyAnalytics extends Analytics {
+  /** Settles once posthog-js has loaded and been initialised (or failed to load). */
+  readonly ready: Promise<void>;
+}
+
+/**
+ * Same as initAnalytics, but posthog-js is loaded on demand so it stays out of the app's main bundle:
+ *
+ *   export const analytics = loadAnalytics(() => import("posthog-js"), { appName, token, ... });
+ *
+ * identify/reset made before it has loaded are applied afterwards, in order. Without a token posthog-js is
+ * never downloaded. If it fails to load, a warning is logged and the app carries on without analytics.
+ */
+export function loadAnalytics(
+  load: () => Promise<{ default: PostHogLike }>,
+  config: AnalyticsConfig,
+): LazyAnalytics {
+  checkAppName(config.appName);
+  if (!config.token) return { ...disabled, ready: Promise.resolve() };
+
+  let current: Analytics | null = null;
+  let failed = false;
+  const loaded: Promise<Analytics> = load().then(
+    (module) => (current = initAnalytics(module.default, config)),
+    (error: unknown) => {
+      failed = true;
+      console.warn("analytics: posthog-js could not be loaded; continuing without analytics", error);
+      return disabled;
+    },
+  );
+  return {
+    get enabled() {
+      return current ? current.enabled : !failed;
+    },
+    ready: loaded.then(() => undefined),
+    identify(userId, personProperties) {
+      void loaded.then((analytics) => analytics.identify(userId, personProperties));
+    },
+    reset() {
+      void loaded.then((analytics) => analytics.reset());
+    },
+  };
+}
+
+export function initAnalytics(posthog: PostHogLike, config: AnalyticsConfig): Analytics {
+  const { appName } = config;
+  checkAppName(appName);
   if (!config.token) return disabled;
 
   const tags = { app_name: appName, environment: config.environment || "production" };
@@ -98,6 +147,10 @@ export function initAnalytics(posthog: PostHogLike, config: AnalyticsConfig): An
     // Uncaught errors and unhandled promise rejections go to PostHog Error Tracking (not console.error calls).
     capture_exceptions: true,
     tracing_headers: (config.apiHosts ?? []).map(toHostname),
+    // Apps show creator and client data: replays keep layout, clicks and navigation but mask every
+    // text node and input, and autocaptured clicks carry no element text. Apps can override via options.
+    session_recording: { maskAllInputs: true, maskTextSelector: "*" },
+    mask_all_text: true,
     ...config.options,
   });
   posthog.register(tags);

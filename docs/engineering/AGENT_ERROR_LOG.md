@@ -121,3 +121,14 @@
 - **Resolution:** none in the app (the filter should stay on). Verify with a real browser visit.
 - **Verification:** config and modules loaded with HTTP 200; event arrival not verified.
 - **Status:** OPEN
+
+## [2026-12-03] ERR-13: CORS preflight rejected posthog-js tracing headers, blocking the app's own API calls
+
+- **Context:** Creator Curation (site and API on different hosts) with the instrumentation, throwaway local API, headless Edge.
+- **Expected:** API calls succeed, with `X-POSTHOG-*` headers linking them to the session.
+- **Observed:** once posthog-js loaded, every API preflight answered `400` (`Access-Control-Request-Headers: content-type,x-posthog-distinct-id,x-posthog-session-id,x-posthog-window-id`; allowed list lacked `X-POSTHOG-WINDOW-ID`). The dashboard and creators polls failed; the first calls (before posthog-js loaded) still worked.
+- **Classification:** INTRODUCED (by the rollout; caught before any push or deploy).
+- **Root cause:** `TRACING_HEADERS` listed two headers; posthog-js `tracing_headers` sends three (confirmed in PostHog's `PostHogConfig.tracing_headers` reference). Starlette's CORS rejects a preflight that asks for any header not allowed. Each app's CORS test only asked for the two headers, so it passed.
+- **Resolution:** `TRACING_HEADERS` adds `X-POSTHOG-WINDOW-ID`. Package test replays the browser's exact preflight; the three apps' CORS tests now ask for all three headers and assert status 200.
+- **Verification:** new test failed before, passes after; package 51 passed; app monitoring tests pass (5 / 9 / 7); Creator Curation and Keyword Radar in the browser: all API calls 200 with all three headers.
+- **Status:** RESOLVED

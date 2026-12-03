@@ -39,14 +39,31 @@ The event's `distinct_id` is the server-authenticated `user_id`; otherwise the b
 
 ### Browser events
 
-posthog-js autocapture, pageviews (including client-side navigation) and session replay, with `app_name` and `environment` registered on every event.
+posthog-js autocapture, pageviews (including client-side navigation) and session replay, with `app_name` and `environment` registered on every event. Replays mask every input and every piece of text by default (`maskAllInputs`, `maskTextSelector: "*"`), and autocapture keeps no element text; an app can loosen this through `options`, but only on purpose.
+
+Load posthog-js lazily so it stays out of the main bundle and is never downloaded without a token:
+
+```ts
+import { loadAnalytics, pseudonymousId } from "@monke/observability-web";
+
+const analytics = loadAnalytics(() => import("posthog-js"), {
+  appName: "creator-curation",
+  token: import.meta.env.VITE_POSTHOG_PROJECT_TOKEN,
+  environment: import.meta.env.MODE,
+  apiHosts: ["api.example.com"],          // hostnames that receive the tracing headers
+});
+// identify()/reset() called before posthog-js arrives are queued in order; a failed download only warns.
+// pseudonymousId needs crypto.subtle (https or localhost) and returns null for an empty email.
+const id = await pseudonymousId(user.email);
+if (id) analytics.identify(id);
+```
 
 ## Rules
 
 - **User ids are namespaced per app** (`appname:123`), in the browser and on the server, so users of different apps never merge.
 - **The server-side authenticated user wins.** The `X-POSTHOG-*` headers only link events to sessions; they are validated, length-limited and never used for authorization.
-- **CORS must allow** `X-POSTHOG-DISTINCT-ID` and `X-POSTHOG-SESSION-ID` (`TRACING_HEADERS` in the Python package).
-- **Never sent:** request/response bodies, query strings, headers other than the two above, cookies, `Authorization`, passwords, tokens, API keys, prompts, local variable values.
+- **CORS must allow all three headers posthog-js adds:** `X-POSTHOG-DISTINCT-ID`, `X-POSTHOG-SESSION-ID` and `X-POSTHOG-WINDOW-ID` (`TRACING_HEADERS` in the Python package). If one is missing, the browser's preflight fails, and so does the app's own API call, not only the tracking. Apps whose site reaches the API through a same-origin rewrite send no preflight.
+- **Never sent:** request/response bodies, query strings, headers other than the distinct and session ids, cookies, `Authorization`, passwords, tokens, API keys, prompts, local variable values.
 - **Error Tracking (decided 2026-11-23):** unhandled exceptions are sent as PostHog `$exception` events **with message and stack trace**, from request handlers (middleware), background jobs (`job_context`), uncaught process errors (SDK autocapture) and the browser (`capture_exceptions`). Don't put secrets or personal data in exception messages. The `api_request` event and request log keep only the exception type.
 - **Not recorded:** `OPTIONS`/`HEAD`, health checks (`/`, `/health`, `/healthz`, `/api/health`, `/api/healthz`), and any route passed in `exclude_routes` (use it for polling routes). Errors (5xx) are always kept; other requests are sampled by `MONKE_SAMPLE_RATE`.
 - **Telemetry never breaks the app:** with no token everything is a no-op; capture failures are logged, not raised.

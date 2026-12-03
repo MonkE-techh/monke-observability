@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { initAnalytics, type PostHogLike, pseudonymousId } from "./index";
+import { initAnalytics, loadAnalytics, type PostHogLike, pseudonymousId } from "./index";
 
 class FakePostHog implements PostHogLike {
   initCalls: Array<{ token: string; config: Record<string, unknown> }> = [];
@@ -46,6 +46,26 @@ describe("initAnalytics", () => {
     initAnalytics(ph, base);
 
     expect(ph.initCalls[0]!.config.capture_exceptions).toBe(true);
+  });
+
+  it("keeps on-screen text out of PostHog: replays mask all text and inputs, clicks carry no element text", () => {
+    const ph = new FakePostHog();
+
+    initAnalytics(ph, base);
+
+    const { config } = ph.initCalls[0]!;
+    expect(config.session_recording).toEqual({ maskAllInputs: true, maskTextSelector: "*" });
+    expect(config.mask_all_text).toBe(true);
+  });
+
+  it("lets an app override the privacy defaults through options", () => {
+    const ph = new FakePostHog();
+
+    initAnalytics(ph, { ...base, options: { session_recording: { maskAllInputs: true }, mask_all_text: false } });
+
+    const { config } = ph.initCalls[0]!;
+    expect(config.session_recording).toEqual({ maskAllInputs: true });
+    expect(config.mask_all_text).toBe(false);
   });
 
   it("tags every event with app_name and environment", () => {
@@ -114,6 +134,60 @@ describe("identity", () => {
 
     expect(ph.resets).toBe(1);
     expect(ph.registered).toEqual({ app_name: "creator-curation", environment: "production" });
+  });
+});
+
+describe("loadAnalytics (posthog-js in its own chunk)", () => {
+  it("never loads posthog-js when no token is configured", () => {
+    const load = vi.fn(async () => ({ default: new FakePostHog() }));
+
+    const analytics = loadAnalytics(load, { ...base, token: undefined });
+
+    expect(analytics.enabled).toBe(false);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("applies identify and reset made before posthog-js loaded, in order", async () => {
+    const ph = new FakePostHog();
+    let finishLoading!: () => void;
+    const loaded = new Promise<void>((resolve) => (finishLoading = resolve));
+    const analytics = loadAnalytics(async () => {
+      await loaded;
+      return { default: ph };
+    }, base);
+
+    analytics.identify("abc");
+    analytics.reset();
+    analytics.identify("def");
+    expect(ph.initCalls).toHaveLength(0);
+
+    finishLoading();
+    await analytics.ready;
+
+    expect(analytics.enabled).toBe(true);
+    expect(ph.initCalls).toHaveLength(1);
+    expect(ph.identified.map((i) => i.id)).toEqual(["creator-curation:abc", "creator-curation:def"]);
+    expect(ph.resets).toBe(1);
+  });
+
+  it("keeps the app working when posthog-js fails to load", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const analytics = loadAnalytics(async () => {
+      throw new Error("chunk failed");
+    }, base);
+
+    analytics.identify("abc");
+    await analytics.ready;
+
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it("rejects app names that are not kebab-case before loading anything", () => {
+    const load = vi.fn(async () => ({ default: new FakePostHog() }));
+
+    expect(() => loadAnalytics(load, { ...base, appName: "Creator Curation" })).toThrow(/kebab-case/);
+    expect(load).not.toHaveBeenCalled();
   });
 });
 
