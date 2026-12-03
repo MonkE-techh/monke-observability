@@ -21,7 +21,7 @@ apps:
     uses_llm: true               # Groq, called from the arq worker
     sample_rate: 1.0
     expected_daily_requests: 50  # ~326 API requests a week (Render request logs, 2026-12)
-    status: pilot
+    status: live                 # 2026-12-04, 78b73e6
 
   - name: keyword-radar
     repo: MonkE-techh/KeywordRadar
@@ -30,7 +30,7 @@ apps:
     uses_llm: true               # Groq / OpenRouter, called from the agent (cron)
     sample_rate: 1.0
     expected_daily_requests: 270 # Render request logs, 2026-12
-    status: planned
+    status: live                 # 2026-12-04, PR #2 (eabda06)
 
   - name: creator-curation
     repo: MonkE-techh/creatorCurration_monkE
@@ -39,7 +39,7 @@ apps:
     uses_llm: false
     sample_rate: 1.0             # job-history polling route must be excluded, not sampled
     expected_daily_requests: 840 # Render request logs, 2026-12, before excluding polls
-    status: planned
+    status: live                 # 2026-12-04, f082e26
 
   - name: campaign-dashboard
     repo: MonkE-techh/monkE-CampaignDashboard

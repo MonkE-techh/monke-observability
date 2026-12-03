@@ -161,3 +161,20 @@
 - **Errors:** ERR-13 (fixed). Chrome DevTools tool unavailable (Chrome not installed; Edge used instead).
 - **Remaining risks / unverified:** event arrival in PostHog (bot filter, ERR-12); the first API call after a page load goes out before posthog-js arrives, so it has no session link; release v0.1.0 not built or published yet, so apps still point at local path/`file:` sources.
 - **Outcome:** PARTIAL — local work done and verified; release, pushes, Render variables and deploys wait for the user's approval.
+
+## [2026-12-04 01:45 IST] Task: release v0.1.0 and deploy monitoring to the three live apps
+
+- **User decision:** "go" to the rollout plan (release, point the apps at it, push, Render variables, watch deploys). The auto-mode classifier blocked using the Render CLI's saved credential for the REST API, so the user set the PostHog token in the Render dashboard; the GitHub CLI was not logged in, so the user published the release and opened and merged Keyword Radar's pull request in the browser.
+- **Release:** `v0.1.0` on d4e6ad0 with `monke_observability-0.1.0-py3-none-any.whl` and `monke-observability-web-0.1.0.tgz`, built from clean `main`. Both download links answered 200 with the same sha256 as the local build.
+- **Apps (each from its own worktree, then pushed):**
+  - Creator Curation — `f082e26` pushed to `main`; monke-creator-web and monke-creator-api live.
+  - Engagement Bot Checker — `78b73e6` pushed to `main`; web, api and worker live. Its uv lock was regenerated with uv 0.11.33 (the Docker image's uv) to keep lock `revision = 3`; local uv 0.13.7 had written `revision = 5`.
+  - Keyword Radar — PR #2 merged as `eabda06` after CI; radar-web, radar-dashboard and the five cron jobs live. The local branch and worktree were deleted after checking the merge on GitHub (the user's request); GitHub had already deleted the remote branch.
+- **Checks run:**
+  - Before pushing: each app's lock adds only this package and its dependencies; `uv sync --frozen` + backend tests (342 / 555 + ruff / 313 passed, 63 Postgres tests skipped); `npm ci` + site tests (Radar 104, Engagement Bot Checker 161) and builds — all PASS.
+  - After deploying: health endpoints 200 on all three APIs; build logs show `monke-observability==0.1.0` from the release wheel; no tracebacks or 5xx since start-up; CORS preflights with the three `x-posthog-*` headers answered 200 on Creator Curation's and Keyword Radar's APIs (Engagement Bot Checker is same-origin); each deployed site bundle contains the project token (counted, never printed), the EU host and the masking settings.
+  - `apps.yaml` — the three apps marked `live`; admin backend `pytest` 89 passed and `load_registry` reads them.
+  - `README.md` — "Installing in an app" now describes the release-link install and the release steps (it still showed the git-subdirectory install and an open question about the browser package).
+- **Errors:** none new. ERR-12 (PostHog drops automated-browser events) still limits what can be checked from here.
+- **Remaining risks / unverified:** event arrival in PostHog needs a person to open each app; `$ai_generation` events appear with the next LLM call. Keyword Radar's own work log has no deploy entry (its `main` takes changes only through pull requests); the Creator Curation and Engagement Bot Checker deploy entries are written but not pushed, since a push to their `main` redeploys.
+- **Outcome:** COMPLETE for release and deploys; PARTIAL until the first real events are seen in PostHog.

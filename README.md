@@ -126,13 +126,20 @@ See the comment at the top of `web/src/index.ts`. `apiHosts` lists the app's API
 
 ## Installing in an app
 
-Python (uv), pinned to a release tag:
+Each GitHub release carries both packages as files, and apps install them from the release links (no `git` needed in Docker images, no package registry):
 
-```
-uv add "monke-observability @ git+https://github.com/<org>/monke-observability@v0.1.0#subdirectory=python"
+```toml
+# backend/pyproject.toml, then `uv lock` with the uv version the app's build uses (so the lockfile format matches)
+[tool.uv.sources]
+monke-observability = { url = "https://github.com/MonkE-techh/monke-observability/releases/download/v0.1.0/monke_observability-0.1.0-py3-none-any.whl" }
 ```
 
-The Docker images must have `git` available at build time for this. Browser package: npm cannot install from a subfolder of a git repo, so the release process must publish `web/` another way (see open question in `docs/engineering/AGENT_WORK_LOG.md`).
+```jsonc
+// frontend/package.json "dependencies", then `npm install`
+"@monke/observability-web": "https://github.com/MonkE-techh/monke-observability/releases/download/v0.1.0/monke-observability-web-0.1.0.tgz"
+```
+
+Both lockfiles pin the file's hash. To release: build `python/` (`uv build`) and `web/` (`npm pack`) from a clean `main`, then publish a GitHub release tagged `vX.Y.Z` with both files attached.
 
 ## Add an app
 
